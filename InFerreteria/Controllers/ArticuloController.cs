@@ -82,6 +82,8 @@ namespace WebApp.Controllers
         public async Task<IActionResult> Create()
         {
             await CargarCombosAsync();
+
+
             return View();
         }
 
@@ -102,12 +104,18 @@ namespace WebApp.Controllers
                 return View(articulo);
             }
 
-            // Activo ya es true por default
-            _db.Add(articulo);
+            var ahora = DateTime.UtcNow; // o DateTime.Now si usas hora local
+            articulo.CreatedAt = ahora;  // SOLO aquí se fija
+            articulo.UpdatedAt = ahora;  // inicial = creado
+            articulo.Activo = true;      // por si acaso
+
+            _db.Articulos.Add(articulo);
             await _db.SaveChangesAsync();
+
             TempData["ok"] = "Artículo creado.";
             return RedirectToAction(nameof(Index));
         }
+
 
 
 
@@ -128,7 +136,7 @@ namespace WebApp.Controllers
         {
             if (id != articulo.Id) return NotFound();
 
-            // Evitar validación de navegaciones si no usaste [ValidateNever] en el modelo
+            // Evitar validación de navegaciones
             ModelState.Remove(nameof(Articulo.Categoria));
             ModelState.Remove(nameof(Articulo.Proveedor));
 
@@ -142,9 +150,29 @@ namespace WebApp.Controllers
                 return View(articulo);
             }
 
+            var entity = await _db.Articulos.FirstOrDefaultAsync(a => a.Id == id);
+            if (entity is null) return NotFound();
+
             try
             {
-                _db.Update(articulo);
+                // ✅ Copia SOLO los campos que SÍ son editables
+                entity.Codigo = articulo.Codigo;
+                entity.CodigoBarras = articulo.CodigoBarras;
+                entity.Nombre = articulo.Nombre;
+                entity.PrecioCompra = articulo.PrecioCompra;
+                entity.PrecioVenta = articulo.PrecioVenta;
+                entity.StockActual = articulo.StockActual;
+                entity.StockMinimo = articulo.StockMinimo;
+                entity.CategoriaId = articulo.CategoriaId;
+                entity.ProveedorId = articulo.ProveedorId;
+                entity.Activo = articulo.Activo;
+
+                // ✅ Sellar UpdatedAt SIEMPRE en servidor
+                entity.UpdatedAt = DateTime.UtcNow;
+
+                // ✅ Blindaje extra: CreatedAt nunca debe marcarse como modificado
+                _db.Entry(entity).Property(x => x.CreatedAt).IsModified = false;
+
                 await _db.SaveChangesAsync();
                 TempData["ok"] = "Artículo actualizado.";
                 return RedirectToAction(nameof(Index));
@@ -156,6 +184,7 @@ namespace WebApp.Controllers
                 return View(articulo);
             }
         }
+
 
 
         // GET: Articulos/Delete/5
@@ -263,7 +292,7 @@ namespace WebApp.Controllers
             return View(items); // -> Views/Articulos/Inactivos.cshtml
         }
 
-        // POST: Articulos/Activar/5   (atajo para activar)
+// POST: Articulos/Activar/5   (atajo para activar)
 [HttpPost]
 [ValidateAntiForgeryToken]
 public async Task<IActionResult> Activar(long id, int page = 1, string? q = null)
